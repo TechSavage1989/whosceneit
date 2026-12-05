@@ -184,6 +184,8 @@ The UI shows Emby and external service results separately. If external cleanup f
 
 The trusted repository is https://github.com/TechSavage1989/whosceneit. The update feed is the repository's main/update-manifest.json file. Release assets are published and verified before this feed advances to the new version.
 
+The repository is moving to the TechSavageWorks organization. From 1.5.3, the plugin also trusts the same repository under TechSavageWorks and follows GitHub's redirects there, so updates keep working after the move. Install 1.5.3 or newer before the move; older copies trust only the current owner.
+
 Update installation resolves Emby's registered plugin AssemblyFilePath when the assembly itself has no file location. If host metadata is not yet available, it finds one matching DLL in Emby's plugins directory. Custom filenames are preserved; duplicate/mismatched targets stop installation instead of choosing a file arbitrarily. Paths are resolved when needed, including after restart, so late startup registration does not leave an empty cached target.
 
 The plugin checks in the background at server startup and every five minutes. Returning to the plugin page/window triggers a check if at least two minutes have passed. Manual checks have a 30-second cooldown. Conditional requests and backoff reduce repeated traffic. A failed/offline check reports failure and preserves any cached result without claiming to be current.

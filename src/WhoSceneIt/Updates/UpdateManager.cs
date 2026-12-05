@@ -132,34 +132,30 @@ namespace WhoSceneIt.Updates
                 if (_restartRequired || (_cache.NextAllowedCheck > now) || (_cache.LastAttempt.HasValue && now - _cache.LastAttempt.Value < wait)) return Status();
                 _busy = true; _message = "Checking for updates...";
                 _cache.LastAttempt = now;
-                using (var request = new HttpRequestMessage(HttpMethod.Get, UpdateIntegrity.FeedUrl))
+                using (var response = await SendFeedRequestAsync().ConfigureAwait(false))
                 {
-                    if (_cache.Manifest != null && !string.IsNullOrEmpty(_cache.ETag)) request.Headers.TryAddWithoutValidation("If-None-Match", _cache.ETag);
-                    using (var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, _stop.Token).ConfigureAwait(false))
+                    if (response.StatusCode == HttpStatusCode.NotModified)
                     {
-                        if (response.StatusCode == HttpStatusCode.NotModified)
-                        {
-                            if (_cache.Manifest == null) throw new InvalidDataException("The server returned an empty update cache.");
-                        }
-                        else
-                        {
-                            if (!response.IsSuccessStatusCode)
-                            {
-                                _cache.NextAllowedCheck = RetryAfter(response, now);
-                                throw new HttpRequestException("The release feed returned HTTP " + (int)response.StatusCode + ".");
-                            }
-                            var bytes = await ReadLimited(response, UpdateIntegrity.MaxManifestSize, _stop.Token).ConfigureAwait(false);
-                            var release = _json.DeserializeFromString<ReleaseManifest>(Encoding.UTF8.GetString(bytes));
-                            UpdateIntegrity.ValidateManifest(release, _host.ApplicationVersion);
-                            if (_cache.Manifest != null && _cache.Manifest.Version == release.Version &&
-                                !string.Equals(_cache.Manifest.Asset.Sha256, release.Asset.Sha256, StringComparison.OrdinalIgnoreCase))
-                                throw new InvalidDataException("A published version changed its digest. A new version is required.");
-                            if (_cache.Manifest == null || _cache.Manifest.Asset.Sha256 != release.Asset.Sha256) _downloaded = false;
-                            _cache.Manifest = release; _cache.ETag = response.Headers.ETag?.ToString();
-                        }
-                        _cache.LastSuccessfulCheck = now; _cache.Failures = 0; _cache.NextAllowedCheck = null; _cache.Error = null;
-                        _message = UpdateIntegrity.ParseVersion(_cache.Manifest.Version) > _installed ? "An update is available. Select Download to continue." : "No newer release was found at the last successful check.";
+                        if (_cache.Manifest == null) throw new InvalidDataException("The server returned an empty update cache.");
                     }
+                    else
+                    {
+                        if (!response.IsSuccessStatusCode)
+                        {
+                            _cache.NextAllowedCheck = RetryAfter(response, now);
+                            throw new HttpRequestException("The release feed returned HTTP " + (int)response.StatusCode + ".");
+                        }
+                        var bytes = await ReadLimited(response, UpdateIntegrity.MaxManifestSize, _stop.Token).ConfigureAwait(false);
+                        var release = _json.DeserializeFromString<ReleaseManifest>(Encoding.UTF8.GetString(bytes));
+                        UpdateIntegrity.ValidateManifest(release, _host.ApplicationVersion);
+                        if (_cache.Manifest != null && _cache.Manifest.Version == release.Version &&
+                            !string.Equals(_cache.Manifest.Asset.Sha256, release.Asset.Sha256, StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidDataException("A published version changed its digest. A new version is required.");
+                        if (_cache.Manifest == null || _cache.Manifest.Asset.Sha256 != release.Asset.Sha256) _downloaded = false;
+                        _cache.Manifest = release; _cache.ETag = response.Headers.ETag?.ToString();
+                    }
+                    _cache.LastSuccessfulCheck = now; _cache.Failures = 0; _cache.NextAllowedCheck = null; _cache.Error = null;
+                    _message = UpdateIntegrity.ParseVersion(_cache.Manifest.Version) > _installed ? "An update is available. Select Download to continue." : "No newer release was found at the last successful check.";
                 }
             }
             catch (Exception exception)
@@ -177,6 +173,31 @@ namespace WhoSceneIt.Updates
                 _busy = false; _gate.Release();
             }
             return Status();
+        }
+
+        // The feed request does not follow redirects automatically. GitHub redirects the raw
+        // feed after the repository moves to its new owner, so follow a few redirects that stay
+        // on raw.githubusercontent.com under a trusted repository path.
+        private async Task<HttpResponseMessage> SendFeedRequestAsync()
+        {
+            var uri = new Uri(UpdateIntegrity.FeedUrl);
+            for (var hop = 0; ; hop++)
+            {
+                HttpResponseMessage response;
+                using (var request = new HttpRequestMessage(HttpMethod.Get, uri))
+                {
+                    if (_cache.Manifest != null && !string.IsNullOrEmpty(_cache.ETag)) request.Headers.TryAddWithoutValidation("If-None-Match", _cache.ETag);
+                    response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, _stop.Token).ConfigureAwait(false);
+                }
+                var code = (int)response.StatusCode;
+                if (code < 300 || code >= 400 || response.StatusCode == HttpStatusCode.NotModified) return response;
+                var location = response.Headers.Location;
+                response.Dispose();
+                if (location == null) throw new HttpRequestException("The release feed returned HTTP " + code + " without a redirect location.");
+                if (hop >= UpdateIntegrity.MaxFeedRedirects) throw new HttpRequestException("The release feed redirected too many times.");
+                uri = new Uri(uri, location);
+                if (!UpdateIntegrity.IsAllowedFeedHop(uri)) throw new InvalidDataException("The release feed redirected outside the trusted repository.");
+            }
         }
 
         public UpdateStatus BeginDownload()

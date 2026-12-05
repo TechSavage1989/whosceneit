@@ -1,4 +1,17 @@
-# Who Scene It 1.5.2 - preview validation
+# Who Scene It 1.5.3 - preview validation
+
+## Version 1.5.3 repository-move bridge checks
+
+Date: December 5, 2026. Unpublished; source is the claude/org-move-bridge pull request.
+
+- Version 1.5.3 prepares for moving the repository from TechSavage1989 to the TechSavageWorks organization. Only updater trust and release scripting changed; the feed URL and manifest links stay on TechSavage1989.
+- Local Linux (.NET SDK 8.0.134) Release builds: zero warnings/errors. Quick compiled suite: 89 checks passed. Full suite with real timers: 90 checks passed. Test-only next-patch fixture: 1.5.4.
+- New compiled checks: manifests under either owner pass; other owners, lowercase owner, other repository names, and cross-owner or foreign links are rejected; github.com release downloads under either owner pass on the first hop and on GitHub's owner-to-owner redirect, while other owners, non-download paths, HTTP, non-default ports, user info, encoded dot segments, and raw hosts are rejected; release-asset CDN hosts are still accepted only after the first hop. Feed redirects to raw.githubusercontent.com under either owner pass; other owners, hosts, HTTP, ports, and look-alike repository names are rejected.
+- Simulated move: the old feed URL returns 301 to the TechSavageWorks raw path, the manifest is accepted, and the download follows github.com TechSavage1989 to TechSavageWorks to release-assets.githubusercontent.com and verifies the DLL. Untrusted feed redirects are not requested; a redirect loop stops after three redirects; a redirect without a location fails.
+- scripts/package.py, scripts/check_source_package.py and scripts/check_layout.py passed; the packaged manifest keeps TechSavage1989 links. scripts/release.py rejects an unknown GITHUB_REPOSITORY before any git or GitHub call.
+- Browser tests were not run locally: the Playwright Chromium download was unavailable in this environment. The only dashboard change is the 1.5.3 controller name; hosted CI runs the browser suite.
+- No live Emby, GitHub release, or repository transfer was exercised. Behavior against GitHub's real post-transfer redirects is simulated, not observed.
+
 
 ## Documentation refresh — 2026-10-25
 

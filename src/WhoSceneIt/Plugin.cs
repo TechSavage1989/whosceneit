@@ -35,6 +35,11 @@ namespace WhoSceneIt
                 },
                 new PluginPageInfo
                 {
+                    Name = "whosceneit-1.5.3.js",
+                    EmbeddedResourcePath = "WhoSceneIt.Web.whosceneit.js"
+                },
+                new PluginPageInfo
+                {
                     Name = "whosceneit-1.5.2.js",
                     EmbeddedResourcePath = "WhoSceneIt.Web.whosceneit.js"
                 },
