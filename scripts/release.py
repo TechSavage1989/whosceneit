@@ -3,6 +3,7 @@ from pathlib import Path
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 import tempfile
@@ -11,7 +12,14 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 root = Path(__file__).resolve().parents[1]
-repo = "TechSavage1989/whosceneit"
+# The repository is moving from the TechSavage1989 account to the TechSavageWorks
+# organization. Publish to the repository the workflow runs in (GitHub Actions sets
+# GITHUB_REPOSITORY), falling back to the current owner for manual runs. Only the two
+# owners of this repository are accepted.
+trusted_repositories = ("TechSavage1989/whosceneit", "TechSavageWorks/whosceneit")
+repo = os.environ.get("GITHUB_REPOSITORY") or "TechSavage1989/whosceneit"
+if repo.lower() not in {name.lower() for name in trusted_repositories}:
+    raise SystemExit("Releases are published only from " + " or ".join(trusted_repositories) + ".")
 parser = argparse.ArgumentParser()
 parser.add_argument("--version", required=True)
 parser.add_argument("--preview", choices=["true", "false"], default="true")
@@ -20,6 +28,8 @@ version = ET.parse(root / "src/WhoSceneIt/WhoSceneIt.csproj").findtext(".//Versi
 if not re.fullmatch(r"\d+\.\d+\.\d+", args.version) or args.version != version:
     raise SystemExit("The approved version must match the source project.")
 tag = "v" + version
+# Read the release notes before any tag is created, so a missing file cannot leave a tag without a release.
+changelog = (root / "docs/CHANGELOG.md").read_text()
 
 def command(*arguments, capture=False, allowed_failure=False):
     result = subprocess.run(list(arguments), cwd=root, text=True, capture_output=capture)
@@ -52,7 +62,7 @@ command("git", "push", "origin", "refs/tags/" + tag)
 with tempfile.TemporaryDirectory(prefix="whosceneit-release-") as temporary:
     temp = Path(temporary)
     body = temp / "release-notes.md"
-    body.write_text((root / "CHANGELOG.md").read_text() + "\nSource commit: " + sha + "\n\nSee VALIDATION.md in the preview package for completed and outstanding checks.\n")
+    body.write_text(changelog + "\nSource commit: " + sha + "\n\nSee VALIDATION.md in the preview package for completed and outstanding checks.\n")
     files = sorted(p for p in (root / "dist").iterdir() if p.is_file())
     create = ["gh", "release", "create", tag, "--repo", repo, "--verify-tag", "--target", sha,
               "--draft", "--title", "Who Scene It " + version, "--notes-file", str(body)]

@@ -5,6 +5,14 @@
 README reorganized for end users: preview download, requirements, numbered setup, reporting, and prominent cleanup safeguards; full operational reference retained. Documentation-only change reviewed against main `2d0e52b21dbca093f7d1e4478d08e249c585854f`, published v1.5.2 assets, and the unchanged update feed. Application version, settings/data paths, source behavior, and release assets are unchanged. Markdown anchors, relative links, and release/workflow routing were checked; no live Emby or destructive media tests were performed for this documentation edit.
 
 
+## Version 1.5.3 repository-move bridge (unpublished)
+
+- Source: branch claude/org-move-bridge (draft pull request). Version 1.5.3; assembly/file 1.5.3.0; dashboard controller whosceneit-1.5.3.js with older aliases retained. Test-only fixture 1.5.4.
+- Purpose: the repository will be transferred from the TechSavage1989 account to the TechSavageWorks organization (same name). Installed 1.5.2 and earlier accept only TechSavage1989 manifests/links and treat the raw feed's post-transfer redirect as a failure. 1.5.3 trusts both owners: UpdateIntegrity.TrustedRepositories; ValidateManifest requires links under the manifest's own trusted Repository; IsAllowedAssetHop allows github.com release-download hops under either owner (first hop or redirect); UpdateManager follows at most three feed redirects that pass IsAllowedFeedHop (https raw.githubusercontent.com under either owner's /whosceneit/ path). Other checks are unchanged.
+- Kept on TechSavage1989 on purpose: UpdateIntegrity.Repository, FeedUrl, and package.py's manifest Repository/ReleaseUrl/DownloadUrl, so older installations keep finding releases through GitHub's redirects.
+- scripts/release.py now publishes to $GITHUB_REPOSITORY (only the two owners are accepted; falls back to TechSavage1989) and reads release notes from docs/CHANGELOG.md before creating the tag. The previous root CHANGELOG.md path would have failed after the tag push, because 7072a47 moved the file into docs/.
+- Order of operations: publish 1.5.3, give installations time to update, then transfer the repository. See docs/VALIDATION.md for checks run.
+
 ## Current state
 
 - Latest published version: 1.5.2 preview; assembly/file 1.5.2.0. Source/tag: 8379e23ce8a55f5d596d2a33961f1b2001468316, v1.5.2. Release: https://github.com/TechSavage1989/whosceneit/releases/tag/v1.5.2. Feed commit: 80c1192a39ca3003771da1d8c6ba265b00a30614. Public DLL: 283,648 bytes; SHA-256 3dd26e7e993da36fe1fe6f539c1164880f9feccbc2c2774fc51eb107097cde9a.

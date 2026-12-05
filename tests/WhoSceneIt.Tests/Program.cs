@@ -100,6 +100,37 @@ try
         Assert(!UpdateIntegrity.IsAllowedAssetHop(new Uri("https://github.com.attacker.invalid/test"),false),"Untrusted redirect accepted.");
         Assert(!UpdateIntegrity.IsAllowedAssetHop(new Uri("http://release-assets.githubusercontent.com/test"),false),"HTTP redirect accepted.");
     });
+    Test("Repository move: manifests and release redirects from either trusted owner pass; other owners are rejected", () =>
+    {
+        ReleaseManifest Moved(string repository) { var m=Manifest(); m.Repository=repository; m.ReleaseUrl="https://github.com/"+repository+"/releases/tag/v"+candidateVersion;
+            m.Asset.DownloadUrl="https://github.com/"+repository+"/releases/download/v"+candidateVersion+"/WhoSceneIt.dll"; return m; }
+        Assert(UpdateIntegrity.Repository=="TechSavage1989/whosceneit" && UpdateIntegrity.FeedUrl.StartsWith("https://raw.githubusercontent.com/TechSavage1989/whosceneit/",StringComparison.Ordinal),"Feed and published links must stay on the current owner until the move.");
+        UpdateIntegrity.ValidateManifest(Moved("TechSavage1989/whosceneit"),new Version(4,8,11,0));
+        UpdateIntegrity.ValidateManifest(Moved("TechSavageWorks/whosceneit"),new Version(4,8,11,0));
+        foreach(var repository in new[]{"evil/whosceneit","TechSavageWorks/other","techsavageworks/whosceneit","TechSavageWorks/whosceneit/../evil"}) Reject(()=>UpdateIntegrity.ValidateManifest(Moved(repository),new Version(4,8,11,0)));
+        var mixed=Moved("TechSavage1989/whosceneit");mixed.Asset.DownloadUrl="https://github.com/evil/whosceneit/releases/download/v"+candidateVersion+"/WhoSceneIt.dll";
+        Reject(()=>UpdateIntegrity.ValidateManifest(mixed,new Version(4,8,11,0)));
+        var crossOwner=Moved("TechSavage1989/whosceneit");crossOwner.Asset.DownloadUrl="https://github.com/TechSavageWorks/whosceneit/releases/download/v"+candidateVersion+"/WhoSceneIt.dll";
+        Reject(()=>UpdateIntegrity.ValidateManifest(crossOwner,new Version(4,8,11,0)));
+        var asset="/whosceneit/releases/download/v"+candidateVersion+"/WhoSceneIt.dll";
+        foreach(var initial in new[]{true,false})
+        {
+            Assert(UpdateIntegrity.IsAllowedAssetHop(new Uri("https://github.com/TechSavage1989"+asset),initial),"Old-owner release download rejected.");
+            Assert(UpdateIntegrity.IsAllowedAssetHop(new Uri("https://github.com/TechSavageWorks"+asset),initial),"New-owner release download rejected.");
+            foreach(var bad in new[]{"https://github.com/evil"+asset,"https://github.com/TechSavageWorks/whosceneit/releases/tag/v1.0.0","http://github.com/TechSavageWorks"+asset,
+                "https://github.com:8443/TechSavageWorks"+asset,"https://user@github.com/TechSavageWorks"+asset,"https://github.com/TechSavageWorks/whosceneit/releases/download/%2e%2e/x.dll",
+                "https://raw.githubusercontent.com/TechSavageWorks"+asset})
+                Assert(!UpdateIntegrity.IsAllowedAssetHop(new Uri(bad),initial),"Untrusted release download accepted: "+bad);
+        }
+        Assert(UpdateIntegrity.IsAllowedAssetHop(new Uri("https://release-assets.githubusercontent.com/asset"),false) && !UpdateIntegrity.IsAllowedAssetHop(new Uri("https://release-assets.githubusercontent.com/asset"),true),"Asset host order changed.");
+        Assert(UpdateIntegrity.IsAllowedFeedHop(new Uri("https://raw.githubusercontent.com/TechSavage1989/whosceneit/main/update-manifest.json")),"Old-owner feed rejected.");
+        Assert(UpdateIntegrity.IsAllowedFeedHop(new Uri("https://raw.githubusercontent.com/TechSavageWorks/whosceneit/main/update-manifest.json")),"New-owner feed rejected.");
+        foreach(var bad in new[]{"https://raw.githubusercontent.com/evil/whosceneit/main/update-manifest.json","http://raw.githubusercontent.com/TechSavageWorks/whosceneit/main/update-manifest.json",
+            "https://raw.githubusercontent.com.evil.invalid/TechSavageWorks/whosceneit/main/update-manifest.json","https://github.com/TechSavageWorks/whosceneit/main/update-manifest.json",
+            "https://raw.githubusercontent.com:444/TechSavageWorks/whosceneit/main/update-manifest.json","https://raw.githubusercontent.com/TechSavageWorks/whosceneitevil/main/update-manifest.json",
+            "https://raw.githubusercontent.com/techsavageworks/whosceneit/main/update-manifest.json"})
+            Assert(!UpdateIntegrity.IsAllowedFeedHop(new Uri(bad)),"Untrusted feed redirect accepted: "+bad);
+    });
     Test("DLL validation rejects a wrong digest, assembly version, other app, and executable payload", () =>
     {
         var m=Manifest(); UpdateIntegrity.ValidateBinary(candidate,m.Version,m.Asset.Sha256,m.Asset.SizeBytes);
@@ -209,6 +240,48 @@ try
         using var manager=Manager(h);await manager.CheckAsync("startup");manager.BeginDownload();
         var until=DateTimeOffset.UtcNow.AddSeconds(15);while(manager.Status().Busy && DateTimeOffset.UtcNow<until)await Task.Delay(25);
         Assert(!manager.Status().Downloaded && manager.Status().Message.Contains("failed"),"Bad download was accepted.");
+    });
+
+    await TestAsync("After the repository move, the feed and download follow GitHub redirects to TechSavageWorks", async()=>
+    {
+        const string movedFeed="https://raw.githubusercontent.com/TechSavageWorks/whosceneit/main/update-manifest.json";
+        HttpResponseMessage Redirect(string location,HttpStatusCode code=HttpStatusCode.MovedPermanently){var r=new HttpResponseMessage(code);r.Headers.Location=new Uri(location);return r;}
+        var asset="/whosceneit/releases/download/v"+candidateVersion+"/WhoSceneIt.dll";
+        var seen=new List<string>();
+        var h=new FakeHttp(request=>{
+            var url=request.RequestUri.AbsoluteUri;lock(seen)seen.Add(url);
+            if(url==UpdateIntegrity.FeedUrl)return Task.FromResult(Redirect(movedFeed));
+            if(url==movedFeed)return Task.FromResult(FakeHttp.ManifestResponse(Manifest()));
+            if(url=="https://github.com/TechSavage1989"+asset)return Task.FromResult(Redirect("https://github.com/TechSavageWorks"+asset));
+            if(url=="https://github.com/TechSavageWorks"+asset)return Task.FromResult(Redirect("https://release-assets.githubusercontent.com/github-production-release-asset/fixture",HttpStatusCode.Found));
+            if(request.RequestUri.Host=="release-assets.githubusercontent.com")return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new ByteArrayContent(File.ReadAllBytes(candidate))});
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        });
+        using var manager=Manager(h);await manager.CheckAsync("startup");
+        Assert(manager.Status().UpdateAvailable && manager.Status().LatestVersion==candidateVersion,"Redirected feed was not accepted: "+manager.Status().Message);
+        manager.BeginDownload();
+        var until=DateTimeOffset.UtcNow.AddSeconds(15);while(manager.Status().Busy && DateTimeOffset.UtcNow<until)await Task.Delay(25);
+        Assert(manager.Status().Downloaded,"Redirected download failed: "+manager.Status().Message);
+        Assert(seen.Count==5 && seen.All(x=>!x.Contains("/evil/")),"Unexpected redirect sequence.");
+    });
+    await TestAsync("Feed redirects to another owner, another host, HTTP, or too many hops are rejected", async()=>
+    {
+        foreach(var location in new[]{"https://raw.githubusercontent.com/evil/whosceneit/main/update-manifest.json","https://evil.invalid/TechSavageWorks/whosceneit/main/update-manifest.json",
+            "http://raw.githubusercontent.com/TechSavageWorks/whosceneit/main/update-manifest.json"})
+        {
+            var h=new FakeHttp(request=>{
+                if(request.RequestUri.AbsoluteUri==UpdateIntegrity.FeedUrl){var r=new HttpResponseMessage(HttpStatusCode.MovedPermanently);r.Headers.Location=new Uri(location);return Task.FromResult(r);}
+                return Task.FromResult(FakeHttp.ManifestResponse(Manifest()));
+            });
+            using var manager=Manager(h);await manager.CheckAsync("startup");
+            Assert(h.Count==1 && !manager.Status().UpdateAvailable && manager.Status().Message.Contains("outside the trusted repository"),"Untrusted feed redirect was followed: "+location);
+        }
+        var loop=new FakeHttp(request=>{var r=new HttpResponseMessage(HttpStatusCode.MovedPermanently);r.Headers.Location=new Uri("https://raw.githubusercontent.com/TechSavageWorks/whosceneit/main/update-manifest.json");return Task.FromResult(r);});
+        using var looping=Manager(loop);await looping.CheckAsync("startup");
+        Assert(loop.Count==UpdateIntegrity.MaxFeedRedirects+1 && looping.Status().Message.Contains("too many"),"Redirect loop was not bounded: "+looping.Status().Message);
+        var missing=new FakeHttp(request=>Task.FromResult(new HttpResponseMessage(HttpStatusCode.Found)));
+        using var noLocation=Manager(missing);await noLocation.CheckAsync("startup");
+        Assert(missing.Count==1 && noLocation.Status().Message.Contains("failed"),"A redirect without a location was accepted.");
     });
 
     ProgressChecks.Run(Test, Assert);

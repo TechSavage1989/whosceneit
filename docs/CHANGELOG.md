@@ -1,5 +1,13 @@
 # Changes
 
+## 1.5.3 - ready for the repository move
+
+- Ready for the repository's move to the TechSavageWorks organization: updates keep working after the move.
+- The updater trusts this repository under both its current owner (TechSavage1989) and its new organization (TechSavageWorks): manifest repository and release links, GitHub's release-download redirect from the old owner to the new one, and up to three redirects of the raw update feed that stay on raw.githubusercontent.com under either owner's whosceneit path. Any other owner, host, HTTP link, or extra redirect is still rejected. HTTPS, size, SHA-256, PE, assembly identity, and version checks are unchanged.
+- The feed address and the links written into release manifests stay on the current owner, so installed 1.5.2 and earlier copies continue to find this release; GitHub redirects them after the move.
+- Release publishing uses the repository the workflow runs in (either owner) and reads release notes from docs/CHANGELOG.md before any tag is created.
+- No report, protection, deletion, cleanup-rule, synchronization, or settings behavior changed. The dashboard uses a versioned 1.5.3 controller with the older aliases retained.
+
 ## Documentation refresh — 2026-10-25
 
 README reorganized for end users: preview download, requirements, numbered setup, reporting, and prominent cleanup safeguards; full operational reference retained. Documentation-only change reviewed against main `2d0e52b21dbca093f7d1e4478d08e249c585854f`, published v1.5.2 assets, and the unchanged update feed. Application version, settings/data paths, source behavior, and release assets are unchanged. Markdown anchors, relative links, and release/workflow routing were checked; no live Emby or destructive media tests were performed for this documentation edit.

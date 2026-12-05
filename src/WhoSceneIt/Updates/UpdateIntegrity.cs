@@ -12,6 +12,12 @@ namespace WhoSceneIt.Updates
         public const string Repository = "TechSavage1989/whosceneit";
         public const string PluginId = "b6405a2e-52e6-4218-a014-00a46a65f1f8";
         public const string FeedUrl = "https://raw.githubusercontent.com/TechSavage1989/whosceneit/main/update-manifest.json";
+        // The repository is moving from the TechSavage1989 account to the TechSavageWorks
+        // organization. GitHub redirects the old paths after the move, so both owners of the
+        // same repository are trusted. Repository and FeedUrl intentionally stay on the
+        // current owner until every supported installation trusts the new owner.
+        public static readonly string[] TrustedRepositories = { Repository, "TechSavageWorks/whosceneit" };
+        public const int MaxFeedRedirects = 3;
         public const long MaxBinarySize = 16 * 1024 * 1024;
         public const int MaxManifestSize = 128 * 1024;
 
@@ -24,12 +30,13 @@ namespace WhoSceneIt.Updates
         public static void ValidateManifest(ReleaseManifest manifest, Version serverVersion)
         {
             if (manifest == null || manifest.SchemaVersion != 1 || manifest.AppId != "WhoSceneIt" ||
-                !string.Equals(manifest.PluginId, PluginId, StringComparison.OrdinalIgnoreCase) || manifest.Repository != Repository)
+                !string.Equals(manifest.PluginId, PluginId, StringComparison.OrdinalIgnoreCase) || !IsTrustedRepository(manifest.Repository))
                 throw new InvalidDataException("The update feed does not identify Who Scene It.");
             var version = ParseVersion(manifest.Version);
             if (!Version.TryParse(manifest.MinimumEmbyVersion, out var minimum) || minimum > serverVersion)
                 throw new InvalidDataException("This update requires a newer Emby Server version.");
-            var root = "https://github.com/" + Repository + "/releases/";
+            // Release links must belong to the repository the manifest names, which is one of the trusted owners.
+            var root = "https://github.com/" + manifest.Repository + "/releases/";
             var tag = "v" + version.ToString(3);
             if (manifest.ReleaseUrl != root + "tag/" + tag || manifest.Asset == null || manifest.Asset.FileName != "WhoSceneIt.dll" ||
                 manifest.Asset.DownloadUrl != root + "download/" + tag + "/WhoSceneIt.dll")
@@ -41,11 +48,31 @@ namespace WhoSceneIt.Updates
                 throw new InvalidDataException("The release notes are invalid.");
         }
 
+        public static bool IsTrustedRepository(string repository) => repository != null && Array.IndexOf(TrustedRepositories, repository) >= 0;
+
+        private static bool IsUnderTrustedRepository(Uri uri, string suffix)
+        {
+            var path = uri.AbsolutePath;
+            if (path.IndexOf("..", StringComparison.Ordinal) >= 0 || path.IndexOf('%') >= 0) return false;
+            foreach (var repository in TrustedRepositories)
+                if (path.StartsWith("/" + repository + suffix, StringComparison.Ordinal)) return true;
+            return false;
+        }
+
         public static bool IsAllowedAssetHop(Uri uri, bool initial)
         {
             if (uri == null || uri.Scheme != "https" || !uri.IsDefaultPort || uri.UserInfo.Length != 0 || uri.Fragment.Length != 0) return false;
-            if (initial) return uri.Host == "github.com" && uri.AbsolutePath.StartsWith("/" + Repository + "/releases/download/", StringComparison.Ordinal);
+            // The first request, and GitHub's own redirect from the old owner to the new owner,
+            // must stay on a trusted repository's release-download path.
+            if (uri.Host == "github.com") return IsUnderTrustedRepository(uri, "/releases/download/");
+            if (initial) return false;
             return uri.Host == "release-assets.githubusercontent.com" || uri.Host == "objects.githubusercontent.com" || uri.Host == "github-releases.githubusercontent.com";
+        }
+
+        public static bool IsAllowedFeedHop(Uri uri)
+        {
+            if (uri == null || uri.Scheme != "https" || !uri.IsDefaultPort || uri.UserInfo.Length != 0 || uri.Fragment.Length != 0) return false;
+            return uri.Host == "raw.githubusercontent.com" && IsUnderTrustedRepository(uri, "/");
         }
 
         public static string Hash(string path)

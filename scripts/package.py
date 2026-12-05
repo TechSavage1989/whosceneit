@@ -18,13 +18,15 @@ dist = root / "dist"
 dist.mkdir(exist_ok=True)
 data = dll.read_bytes()
 sha = hashlib.sha256(data).hexdigest()
+# Keep the current owner in release links: installed copies up to 1.5.2 trust only this owner,
+# and GitHub redirects these links after the repository moves to TechSavageWorks.
 repository = "TechSavage1989/whosceneit"
 release_root = "https://github.com/" + repository + "/releases/"
 manifest = {
     "SchemaVersion": 1, "AppId": "WhoSceneIt", "PluginId": "b6405a2e-52e6-4218-a014-00a46a65f1f8",
     "Repository": repository, "Version": version, "MinimumEmbyVersion": "4.8.0.0",
     "ReleaseUrl": release_root + "tag/v" + version,
-    "Notes": ["Visible saved-rule list with status, user, eligibility, schedules, triggers, and owner actions.", "Existing cleanup rules, enabled states, schedules, and protection are preserved across updates and restarts.", "Correct startup status and preservation checks for missing or incompatible rule data."],
+    "Notes": ["Ready for the repository's move to the TechSavageWorks organization: updates keep working after the move.", "Release publishing works from the repository's current and new owner."],
     "HasMoreNotes": True,
     "Asset": {"FileName": "WhoSceneIt.dll", "DownloadUrl": release_root + "download/v" + version + "/WhoSceneIt.dll", "Sha256": sha, "SizeBytes": len(data)}
 }
